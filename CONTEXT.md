@@ -170,7 +170,7 @@ visionary-studio/
 | ID | Name | Specialty | Slot interval | Slots |
 |---|---|---|---|---|
 | 1 | Alonso Lobo | Owner & Master Barber | 30 min | 8:30, 9:00, 9:30, 10:00, 10:30 AM · 1:00, 1:30, 2:00, 3:00, 3:30 · 4:30, 5:00, 5:30, 6:00, 6:30 PM — **plus member-exclusive 2:30 PM and 7:00 PM** (see §7) |
-| 2 | Ian Bustos Navarrete | Cortes modernos y atención al cliente | ~60–75 min | 1:00 PM, 2:00 PM, 3:00 PM, 4:30 PM, 5:30 PM, 6:30 PM |
+| 2 | Ian Bustos Navarrete | Cortes modernos y atención al cliente | 1 h (morning) / 1.5 h (afternoon) | 8:30 AM, 9:30 AM, 10:30 AM · 1:00 PM, 2:00 PM, 3:00 PM, 4:30 PM, 5:30 PM, 6:30 PM |
 
 Each barber has an **independent schedule**. Uniqueness is enforced per `(fecha, hora, barbero)`.
 
