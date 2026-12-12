@@ -26,21 +26,29 @@ logging.getLogger("recordatorios").setLevel(logging.INFO)
 
 _ENV_REMINDER_OFF = frozenset({"1", "true", "yes", "on"})
 
+def _ejecutar_migracion(nombre: str, funcion) -> None:
+    """Ejecuta una migración de startup sin tumbar la app si falla."""
+    try:
+        funcion()
+    except Exception:
+        logging.exception("Migración %s falló; la aplicación continúa", nombre)
+
+
 Base.metadata.create_all(bind=engine)
-ensure_reserva_reminder_columns()
-ensure_cancelada_en_column()
-ensure_reserva_adicionales_column()
-ensure_reserva_adicionales_precio_column()
-ensure_reserva_es_miembro_club_column()
-ensure_club_miembro_email_column()
-ensure_club_miembro_recordatorio_column()
-ensure_club_miembro_barbero_column()
-ensure_club_grupo_barbero_column()
-ensure_resenas_table()
-ensure_club_servicios_extra_table()
-ensure_stamp_card_barbero_column()
-ensure_reserva_cancel_token_column()
-ensure_reserva_cancelada_por_column()
+_ejecutar_migracion("ensure_reserva_reminder_columns", ensure_reserva_reminder_columns)
+_ejecutar_migracion("ensure_cancelada_en_column", ensure_cancelada_en_column)
+_ejecutar_migracion("ensure_reserva_adicionales_column", ensure_reserva_adicionales_column)
+_ejecutar_migracion("ensure_reserva_adicionales_precio_column", ensure_reserva_adicionales_precio_column)
+_ejecutar_migracion("ensure_reserva_es_miembro_club_column", ensure_reserva_es_miembro_club_column)
+_ejecutar_migracion("ensure_club_miembro_email_column", ensure_club_miembro_email_column)
+_ejecutar_migracion("ensure_club_miembro_recordatorio_column", ensure_club_miembro_recordatorio_column)
+_ejecutar_migracion("ensure_club_miembro_barbero_column", ensure_club_miembro_barbero_column)
+_ejecutar_migracion("ensure_club_grupo_barbero_column", ensure_club_grupo_barbero_column)
+_ejecutar_migracion("ensure_resenas_table", ensure_resenas_table)
+_ejecutar_migracion("ensure_club_servicios_extra_table", ensure_club_servicios_extra_table)
+_ejecutar_migracion("ensure_stamp_card_barbero_column", ensure_stamp_card_barbero_column)
+_ejecutar_migracion("ensure_reserva_cancel_token_column", ensure_reserva_cancel_token_column)
+_ejecutar_migracion("ensure_reserva_cancelada_por_column", ensure_reserva_cancelada_por_column)
 
 
 def seed_club_planes():

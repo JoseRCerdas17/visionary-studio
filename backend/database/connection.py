@@ -3,6 +3,7 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 import os
+import secrets
 
 load_dotenv()
 
@@ -220,7 +221,14 @@ def ensure_stamp_card_barbero_column():
 
 
 def ensure_reserva_cancel_token_column():
-    """Añade columna cancel_token en reservas y backfill para filas existentes."""
+    """Añade columna cancel_token en reservas y hace backfill de filas existentes.
+
+    Los tokens se generan en Python con secrets.token_urlsafe(32): no se usa
+    ninguna función SQL generadora de aleatorios (en Postgres esas funciones
+    requieren extensiones que no existen en producción). Idempotente: solo
+    toca filas con cancel_token IS NULL, seguro en cada arranque.
+    Orden: añadir columna (nullable) -> backfill -> índice único.
+    """
     with engine.begin() as conn:
         if _is_sqlite_url(DATABASE_URL):
             rows = conn.execute(text("PRAGMA table_info(reservas)")).fetchall()
@@ -229,25 +237,26 @@ def ensure_reserva_cancel_token_column():
                 conn.execute(
                     text("ALTER TABLE reservas ADD COLUMN cancel_token VARCHAR")
                 )
-            # Backfill: generar token para filas existentes sin token
-            conn.execute(text("""
-                UPDATE reservas 
-                SET cancel_token = 'token_' || id || '_' || hex(randomblob(16))
-                WHERE cancel_token IS NULL
-            """))
-            # Add unique index after backfill
-            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_reservas_cancel_token ON reservas(cancel_token)"))
         else:
             conn.execute(
                 text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cancel_token VARCHAR")
             )
-            # Backfill for Postgres
-            conn.execute(text("""
-                UPDATE reservas 
-                SET cancel_token = 'token_' || id || '_' || encode(gen_random_bytes(16), 'hex')
-                WHERE cancel_token IS NULL
-            """))
-            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_reservas_cancel_token ON reservas(cancel_token)"))
+
+        # Backfill en Python, fila por fila, con UPDATE parametrizado.
+        pendientes = conn.execute(
+            text("SELECT id FROM reservas WHERE cancel_token IS NULL")
+        ).fetchall()
+        for row in pendientes:
+            conn.execute(
+                text(
+                    "UPDATE reservas SET cancel_token = :token "
+                    "WHERE id = :id AND cancel_token IS NULL"
+                ),
+                {"token": secrets.token_urlsafe(32), "id": row[0]},
+            )
+
+        # Índice único después del backfill.
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_reservas_cancel_token ON reservas(cancel_token)"))
 
 
 def ensure_reserva_cancelada_por_column():
