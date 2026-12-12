@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "react-qr-code";
-import { BARBEROS, getBarbero, getHorariosBarbero } from "../../lib/barberos";
+import { BARBEROS, getBarbero, getBarberosActivos, getHorariosBarbero } from "../../lib/barberos";
 
 function getBarberoId(nombre: string): number | null {
   return BARBEROS.find((b) => b.nombre === nombre)?.id ?? null;
@@ -14,6 +14,27 @@ const LOBO_BARBERO = "Alonso Lobo";
 const IAN_BARBERO = "Ian Bustos Navarrete";
 const HORARIOS_MIEMBRO_LOBO = ["2:30 PM", "7:00 PM"];
 
+// Única fuente para listados/selecciones del panel: solo barberos activos
+// (lib/barberos.ts -> activo). Con uno solo se preselecciona y se ocultan
+// selectores/filtros; con 2+ todo reaparece automáticamente.
+const BARBEROS_ACTIVOS = getBarberosActivos();
+const UNICO_BARBERO_ACTIVO = BARBEROS_ACTIVOS.length === 1 ? BARBEROS_ACTIVOS[0] : null;
+const HAY_MULTIPLES_BARBEROS = BARBEROS_ACTIVOS.length >= 2;
+
+const ETIQUETA_CORTA_BARBERO: Record<string, string> = {
+  [LOBO_BARBERO]: "Lobo",
+  [IAN_BARBERO]: "Ian",
+};
+
+function etiquetaCortaBarbero(nombre: string): string {
+  return ETIQUETA_CORTA_BARBERO[nombre] ?? nombre.split(" ")[0] ?? nombre;
+}
+
+// ID corto que usa GET /stamps/qr (p. ej. "Lobo" para Alonso Lobo).
+function stampBarberoId(nombre: string): string {
+  return etiquetaCortaBarbero(nombre);
+}
+
 function horaEnMinutos(hora: string): number {
   const [tiempo, periodoRaw] = hora.split(" ");
   const [hRaw, mRaw] = tiempo.split(":");
@@ -21,10 +42,11 @@ function horaEnMinutos(hora: string): number {
   if ((periodoRaw || "").toUpperCase() === "PM") h += 12;
   return h * 60 + parseInt(mRaw, 10);
 }
+// Solo se construye con barberos activos; el switcher además se oculta
+// cuando hay un único barbero activo (ver render).
 const PERFILES_BARBEROS = [
   { id: "todos", label: "Todos" },
-  { id: LOBO_BARBERO, label: "Lobo" },
-  { id: IAN_BARBERO, label: "Ian" },
+  ...BARBEROS_ACTIVOS.map((b) => ({ id: b.nombre, label: etiquetaCortaBarbero(b.nombre) })),
 ];
 
 function esCuentaIan(username: string, barbero: string | null) {
@@ -35,7 +57,9 @@ function esCuentaIan(username: string, barbero: string | null) {
 function obtenerBarberoClub(usuarioInfo: { rol: string; barbero: string | null } | null, perfilActual: string): string | null {
   if (!usuarioInfo) return null;
   if (usuarioInfo.rol !== "admin") return usuarioInfo.barbero || IAN_BARBERO;
-  return perfilActual === LOBO_BARBERO || perfilActual === IAN_BARBERO ? perfilActual : null;
+  // Un solo barbero activo: su panel directo, sin filtro "todos".
+  if (UNICO_BARBERO_ACTIVO) return UNICO_BARBERO_ACTIVO.nombre;
+  return BARBEROS_ACTIVOS.some((b) => b.nombre === perfilActual) ? perfilActual : null;
 }
 
 interface Reserva {
@@ -231,10 +255,11 @@ export default function Admin() {
   const [fechaCalendarioAdmin, setFechaCalendarioAdmin] = useState<string>("");
   const [mesCalendario, setMesCalendario] = useState(new Date());
   const [tipoCambio, setTipoCambio] = useState<number>(520);
-  const [barberoBloqueoId, setBarberoBloqueoId] = useState(BARBEROS[0].id);
+  const [barberoBloqueoId, setBarberoBloqueoId] = useState(BARBEROS_ACTIVOS[0]?.id ?? BARBEROS[0].id);
   const [usuarioInfo, setUsuarioInfo] = useState<{ username: string; rol: string; barbero: string | null } | null>(null);
-  // Initialize from localStorage immediately — prevents stale default causing wrong data load on first render
-  const [perfilActual, setPerfilActual] = useState<string>("todos");
+  // Initialize from localStorage immediately — prevents stale default causing wrong data load on first render.
+  // Con un solo barbero activo se preselecciona directamente (sin "todos").
+  const [perfilActual, setPerfilActual] = useState<string>(UNICO_BARBERO_ACTIVO ? UNICO_BARBERO_ACTIVO.nombre : "todos");
   const [reseñas, setReseñas] = useState<Resena[]>([]);
   const [cargandoReseñas, setCargandoReseñas] = useState(false);
   const [modalQrSellos, setModalQrSellos] = useState(false);
@@ -242,7 +267,7 @@ export default function Admin() {
   const [qrSecondsLeft, setQrSecondsLeft] = useState(0);
   const [cargandoQrSellos, setCargandoQrSellos] = useState(false);
   const [errorQrSellos, setErrorQrSellos] = useState("");
-  const [qrSellosBarbero, setQrSellosBarbero] = useState<"Lobo" | "Ian">("Lobo");
+  const [qrSellosBarbero, setQrSellosBarbero] = useState<string>(stampBarberoId(BARBEROS_ACTIVOS[0]?.nombre ?? LOBO_BARBERO));
   const [planes, setPlanes] = useState<ClubPlan[]>([]);
   const [miembros, setMiembros] = useState<ClubMiembro[]>([]);
   const [grupos, setGrupos] = useState<ClubGrupo[]>([]);
@@ -285,7 +310,7 @@ export default function Admin() {
 
   const barberoClubActual = obtenerBarberoClub(usuarioInfo, perfilActual);
 
-  const cargarQrSellos = useCallback(async (barbero: "Lobo" | "Ian") => {
+  const cargarQrSellos = useCallback(async (barbero: string) => {
     setCargandoQrSellos(true);
     setErrorQrSellos("");
     try {
@@ -417,13 +442,18 @@ export default function Admin() {
         if (data) {
           setUsuarioInfo(data);
           const cuentaIan = esCuentaIan(data.username, data.barbero);
-          setQrSellosBarbero(cuentaIan ? "Ian" : "Lobo");
+          setQrSellosBarbero(stampBarberoId(cuentaIan ? IAN_BARBERO : data.barbero || BARBEROS_ACTIVOS[0]?.nombre || LOBO_BARBERO));
           if (cuentaIan || data.rol === "barber") {
             const perfilBarbero = cuentaIan ? IAN_BARBERO : data.barbero || IAN_BARBERO;
             const barberId = getBarberoId(perfilBarbero);
             if (barberId !== null) setBarberoBloqueoId(barberId);
             setPerfilActual(perfilBarbero);
             localStorage.setItem("perfil_actual", perfilBarbero);
+          } else if (UNICO_BARBERO_ACTIVO) {
+            // Un solo barbero activo: Lobo ve su panel directamente.
+            setPerfilActual(UNICO_BARBERO_ACTIVO.nombre);
+            localStorage.setItem("perfil_actual", UNICO_BARBERO_ACTIVO.nombre);
+            setBarberoBloqueoId(UNICO_BARBERO_ACTIVO.id);
           } else {
             setPerfilActual("todos");
             localStorage.setItem("perfil_actual", "todos");
@@ -449,6 +479,11 @@ export default function Admin() {
       if (id !== null) setBarberoBloqueoId(id);
     }
   }, [usuarioInfo]);
+
+  // Con un solo barbero activo, el bloqueo siempre es sobre él (sin selector).
+  useEffect(() => {
+    if (UNICO_BARBERO_ACTIVO) setBarberoBloqueoId(UNICO_BARBERO_ACTIVO.id);
+  }, []);
 
   useEffect(() => {
     if (vista === "reseñas") {
@@ -735,7 +770,7 @@ export default function Admin() {
       alert("Completa nombre, teléfono y plan.");
       return;
     }
-    const barbero = barberoClubActual || formNuevoMiembro.barbero;
+    const barbero = barberoClubActual || formNuevoMiembro.barbero || UNICO_BARBERO_ACTIVO?.nombre || "";
     if (!barbero) {
       alert("Selecciona el barbero.");
       return;
@@ -1074,7 +1109,7 @@ export default function Admin() {
       alert("El grupo debe tener 5 miembros con nombre y teléfono.");
       return;
     }
-    const barbero = barberoClubActual || formGrupo.barbero;
+    const barbero = barberoClubActual || formGrupo.barbero || UNICO_BARBERO_ACTIVO?.nombre || "";
     if (!barbero) {
       alert("Selecciona el barbero.");
       return;
@@ -1611,8 +1646,8 @@ export default function Admin() {
   return (
     <div className="min-h-screen bg-dark">
 
-      {/* Perfil switcher — solo para admins */}
-      {usuarioInfo && usuarioInfo.rol === "admin" && !usuarioIan && (
+      {/* Perfil switcher — solo para admins y con 2+ barberos activos */}
+      {usuarioInfo && usuarioInfo.rol === "admin" && !usuarioIan && HAY_MULTIPLES_BARBEROS && (
         <div className="bg-dark-card border-b border-dark-border px-4 py-3">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="flex items-center gap-2 shrink-0">
@@ -1858,6 +1893,18 @@ export default function Admin() {
                 <p className="text-gray-500 text-sm leading-6 mt-2">
                   Muestra este codigo al cliente. Se renueva automaticamente cada 5 minutos.
                 </p>
+                {usuarioInfo?.rol === "admin" && HAY_MULTIPLES_BARBEROS && (
+                  <select
+                    value={qrSellosBarbero}
+                    onChange={(e) => setQrSellosBarbero(e.target.value)}
+                    className="mt-3 bg-dark border border-dark-border rounded px-3 py-2 text-gray-400 text-xs focus:outline-none focus:border-gold"
+                    aria-label="Barbero del QR de sellos"
+                  >
+                    {BARBEROS_ACTIVOS.map((b) => (
+                      <option key={b.id} value={stampBarberoId(b.nombre)}>{b.nombre}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               <button
                 onClick={() => setModalQrSellos(false)}
@@ -2027,7 +2074,7 @@ export default function Admin() {
                     <div className="bg-dark-card border border-dark-border rounded-xl p-4">
                       <p className="text-gray-500 text-xs uppercase tracking-wider mb-1">Membresías</p>
                       <p className="text-white font-black text-xl">₡{clubPagosHoy.toLocaleString("es-CR")}</p>
-                      {!barberoClubActual && (
+                      {HAY_MULTIPLES_BARBEROS && !barberoClubActual && (
                         <p className="text-gray-500 text-xs mt-1">Lobo ₡{clubPagosHoyLobo.toLocaleString("es-CR")} · Ian ₡{clubPagosHoyIan.toLocaleString("es-CR")}</p>
                       )}
                     </div>
@@ -2072,7 +2119,7 @@ export default function Admin() {
                   <div className="bg-dark-card border border-dark-border rounded-xl p-4">
                     <p className="text-gray-500 text-xs uppercase tracking-wider mb-1">Membresías</p>
                     <p className="text-white font-black text-xl">₡{clubPagosSemana.toLocaleString("es-CR")}</p>
-                    {!barberoClubActual && (
+                    {HAY_MULTIPLES_BARBEROS && !barberoClubActual && (
                       <p className="text-gray-500 text-xs mt-1">Lobo ₡{clubPagosSemanaLobo.toLocaleString("es-CR")} · Ian ₡{clubPagosSemanaIan.toLocaleString("es-CR")}</p>
                     )}
                   </div>
@@ -2144,7 +2191,7 @@ export default function Admin() {
                   <div className="bg-dark-card border border-dark-border rounded-xl p-4">
                     <p className="text-gray-500 text-xs uppercase tracking-wider mb-1">Membresías</p>
                     <p className="text-white font-black text-xl">₡{clubPagosMes.toLocaleString("es-CR")}</p>
-                    {!barberoClubActual && (
+                    {HAY_MULTIPLES_BARBEROS && !barberoClubActual && (
                       <p className="text-gray-500 text-xs mt-1">Lobo ₡{clubPagosMesLobo.toLocaleString("es-CR")} · Ian ₡{clubPagosMesIan.toLocaleString("es-CR")}</p>
                     )}
                   </div>
@@ -2508,9 +2555,9 @@ export default function Admin() {
                           <div className="flex-1">
                             <p className="text-white font-bold flex items-center gap-2">
                               {m.nombre}
-                              {!barberoClubActual && (
+                              {HAY_MULTIPLES_BARBEROS && !barberoClubActual && (
                                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-gold/20 text-[10px] font-black text-gold">
-                                  {m.barbero === "Alonso Lobo" ? "L" : "I"}
+                                  {etiquetaCortaBarbero(m.barbero).charAt(0)}
                                 </span>
                               )}
                             </p>
@@ -2751,18 +2798,19 @@ export default function Admin() {
                         ))}
                       </select>
                     </div>
-                    {barberoClubActual ? (
+                    {barberoClubActual || UNICO_BARBERO_ACTIVO ? (
                       <div>
                         <label className="text-gray-500 text-xs uppercase tracking-wider mb-2 block">Barbero</label>
-                        <p className="text-gray-400 text-sm">{barberoClubActual}</p>
+                        <p className="text-gray-400 text-sm">{barberoClubActual || UNICO_BARBERO_ACTIVO?.nombre}</p>
                       </div>
                     ) : (
                       <div>
                         <label className="text-gray-500 text-xs uppercase tracking-wider mb-2 block">Barbero</label>
                         <select value={formNuevoMiembro.barbero} onChange={(e) => setFormNuevoMiembro({ ...formNuevoMiembro, barbero: e.target.value })} className="w-full bg-dark border border-dark-border rounded px-4 py-3 text-white text-sm focus:outline-none focus:border-gold">
                           <option value="">Selecciona un barbero</option>
-                          <option value="Alonso Lobo">Alonso Lobo</option>
-                          <option value="Ian Bustos Navarrete">Ian Bustos Navarrete</option>
+                          {BARBEROS_ACTIVOS.map((b) => (
+                            <option key={b.id} value={b.nombre}>{b.nombre}</option>
+                          ))}
                         </select>
                       </div>
                     )}
@@ -2834,18 +2882,19 @@ export default function Admin() {
                         <input type="text" inputMode="numeric" placeholder="35000" value={formGrupo.monto} onChange={(e) => setFormGrupo({ ...formGrupo, monto: e.target.value })} className="w-full bg-dark border border-dark-border rounded px-4 py-3 text-white text-sm focus:outline-none focus:border-gold" />
                       </div>
                     </div>
-                    {barberoClubActual ? (
+                    {barberoClubActual || UNICO_BARBERO_ACTIVO ? (
                       <div>
                         <label className="text-gray-500 text-xs uppercase tracking-wider mb-2 block">Barbero</label>
-                        <p className="text-gray-400 text-sm">{barberoClubActual}</p>
+                        <p className="text-gray-400 text-sm">{barberoClubActual || UNICO_BARBERO_ACTIVO?.nombre}</p>
                       </div>
                     ) : (
                       <div>
                         <label className="text-gray-500 text-xs uppercase tracking-wider mb-2 block">Barbero</label>
                         <select value={formGrupo.barbero} onChange={(e) => setFormGrupo({ ...formGrupo, barbero: e.target.value })} className="w-full bg-dark border border-dark-border rounded px-4 py-3 text-white text-sm focus:outline-none focus:border-gold">
                           <option value="">Selecciona un barbero</option>
-                          <option value="Alonso Lobo">Alonso Lobo</option>
-                          <option value="Ian Bustos Navarrete">Ian Bustos Navarrete</option>
+                          {BARBEROS_ACTIVOS.map((b) => (
+                            <option key={b.id} value={b.nombre}>{b.nombre}</option>
+                          ))}
                         </select>
                       </div>
                     )}
@@ -3104,13 +3153,13 @@ export default function Admin() {
       <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
         <p className="text-gold font-bold text-sm uppercase tracking-wider">Bloquear / desbloquear horarios</p>
         <div className="flex items-center gap-2 flex-wrap">
-          {usuarioInfo?.rol === "admin" && (
+          {usuarioInfo?.rol === "admin" && HAY_MULTIPLES_BARBEROS && (
             <select
               value={barberoBloqueoId}
               onChange={(e) => setBarberoBloqueoId(Number(e.target.value))}
               className="bg-dark border border-dark-border rounded px-3 py-1 text-gray-400 text-xs focus:outline-none focus:border-gold"
             >
-              {BARBEROS.map((b) => (
+              {BARBEROS_ACTIVOS.map((b) => (
                 <option key={b.id} value={b.id}>{b.nombre}</option>
               ))}
             </select>

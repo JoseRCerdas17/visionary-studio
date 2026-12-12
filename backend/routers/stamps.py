@@ -8,13 +8,15 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from auth.security import ALGORITHM, SECRET_KEY
+from barberos_activos import es_barbero_stamp_valido
 from database.connection import get_db
 from models.stamp_card import StampCard, StampToken
 
 
 router = APIRouter(prefix="/stamps", tags=["stamps"])
 TOKEN_MINUTES = 5
-BARBEROS_VALIDOS = {"Lobo", "Ian"}
+# Los barberos válidos salen de BARBEROS_ACTIVOS (ver barberos_activos.py):
+# con solo "Alonso Lobo" activo, ?barbero=Lobo pasa e ?barbero=Ian se rechaza.
 
 
 class StampRedeem(BaseModel):
@@ -56,8 +58,8 @@ def _serialize_card(card: StampCard) -> StampCardResponse:
 
 
 @router.get("/qr")
-def generar_qr(barbero: str = Query(..., description="Lobo o Ian"), db: Session = Depends(get_db)):
-    if barbero not in BARBEROS_VALIDOS:
+def generar_qr(barbero: str = Query(..., description="Barbero activo (ej. Lobo)"), db: Session = Depends(get_db)):
+    if not es_barbero_stamp_valido(barbero):
         raise HTTPException(status_code=400, detail="Barbero inválido")
 
     ahora = datetime.utcnow()
@@ -90,7 +92,7 @@ def canjear_sello(token: str, datos: StampRedeem, db: Session = Depends(get_db))
         raise HTTPException(status_code=400, detail="QR vencido, pide uno nuevo al barbero")
 
     barbero = payload.get("barbero")
-    if barbero not in BARBEROS_VALIDOS:
+    if not es_barbero_stamp_valido(barbero):
         raise HTTPException(status_code=400, detail="QR vencido, pide uno nuevo al barbero")
 
     db_token = db.query(StampToken).filter(StampToken.token == token).first()

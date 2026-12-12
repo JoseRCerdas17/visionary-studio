@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from models.club import ClubConsumo, ClubGrupo, ClubMiembro, ClubPago, ClubPlan, ClubServicioExtra
+from barberos_activos import es_barbero_activo
 from routers.auth import TokenData, get_usuario_actual
 
 CR_TZ = timezone(timedelta(hours=-6))
@@ -383,7 +384,7 @@ def crear_miembro(
         raise HTTPException(status_code=404, detail="Plan no encontrado")
 
     barbero = datos.barbero.strip()
-    if barbero not in ("Alonso Lobo", "Ian Bustos Navarrete"):
+    if not es_barbero_activo(barbero):
         raise HTTPException(status_code=400, detail="Barbero inválido")
 
     telefono = datos.telefono.strip()
@@ -766,7 +767,7 @@ def crear_grupo(
         raise HTTPException(status_code=400, detail="Método de pago inválido")
 
     barbero = datos.barbero.strip()
-    if barbero not in ("Alonso Lobo", "Ian Bustos Navarrete"):
+    if not es_barbero_activo(barbero):
         raise HTTPException(status_code=400, detail="Barbero inválido")
 
     monto = datos.monto if datos.monto else plan.precio

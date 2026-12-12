@@ -102,7 +102,7 @@ visionary-studio/
     │   ├── page.tsx           ← Landing page
     │   ├── globals.css        ← Tailwind theme + calendar styles
     │   ├── sitemap.ts
-    │   ├── reservar/page.tsx  ← Public booking wizard (5 steps)
+    │   ├── reservar/page.tsx  ← Public booking wizard (5 steps, 4 with a single active barber)
     │   ├── login/page.tsx     ← Admin login
     │   ├── admin/
     │   │   ├── page.tsx       ← Full admin panel (main; ~3100 lines)
@@ -131,7 +131,7 @@ visionary-studio/
 | Route | File | Auth | Description |
 |---|---|---|---|
 | `/` | `app/page.tsx` | Public | Landing: Hero → Servicios → Galeria → Equipo → Contacto + VisionaryClub section |
-| `/reservar` | `app/reservar/page.tsx` | Public | 5-step booking wizard (Barbero → Servicio → Adicionales → Fecha y Hora → Confirmar) |
+| `/reservar` | `app/reservar/page.tsx` | Public | Booking wizard: 5 steps (Barbero → Servicio → Adicionales → Fecha y Hora → Confirmar), or **4 steps when only one barber is active** (Barbero step skipped, preselected) |
 | `/cancelar?id={id}` | `app/cancelar/page.tsx` | Public | Cancels reservation via API link from email |
 | `/card` | `app/card/page.tsx` | Public | "Mi Tarjeta": enter phone → shows all stamp cards (per-barber) with discount status |
 | `/stamp/[token]` | `app/stamp/[token]/page.tsx` | Public | Stamp redemption landing (client scans barber's QR; JWT, 5 min TTL) |
@@ -152,7 +152,7 @@ visionary-studio/
 - **Navbar:** "Mi Tarjeta" (`/card`) + "Reservar Cita" (`/reservar`)
 - **Hero:** "Visionary Club" CTA linking to `/club`
 - **VisionaryClub.tsx** — renders `PlanesClub` (fetches active plans from `/club/planes/publico`, shows price + services + pasos)
-- **Equipo.tsx** — two cards: Alonso "Lobo" Lobo and Ian Bustos Navarrete (stats, "Reservar" buttons, review form posting to `/resenas/`)
+- **Equipo.tsx** — one card per **active** barber (stats, "Reservar" buttons, review form posting to `/resenas/`); the group photo (`barberos5.jpeg`) and inactive barbers' cards are rendered conditionally, never deleted. With a single active barber the card is centered.
 
 ---
 
@@ -167,12 +167,24 @@ visionary-studio/
 
 ### Barbers (config: `frontend/lib/barberos.ts`)
 
-| ID | Name | Specialty | Slot interval | Slots |
-|---|---|---|---|---|
-| 1 | Alonso Lobo | Owner & Master Barber | 30 min | 8:30, 9:00, 9:30, 10:00, 10:30 AM · 1:00, 1:30, 2:00, 3:00, 3:30 · 4:30, 5:00, 5:30, 6:00, 6:30 PM — **plus member-exclusive 2:30 PM and 7:00 PM** (see §7) |
-| 2 | Ian Bustos Navarrete | Cortes modernos y atención al cliente | 1 h (morning) / 1.5 h (afternoon) | 8:30 AM, 9:30 AM, 10:30 AM · 1:00 PM, 2:00 PM, 3:00 PM, 4:30 PM, 5:30 PM, 6:30 PM |
+| ID | Name | Specialty | Activo | Slot interval | Slots |
+|---|---|---|---|---|---|
+| 1 | Alonso Lobo | Owner & Master Barber | ✅ `activo: true` | 30 min | 8:30, 9:00, 9:30, 10:00, 10:30 AM · 1:00, 1:30, 2:00, 3:00, 3:30 · 4:30, 5:00, 5:30, 6:00, 6:30 PM — **plus member-exclusive 2:30 PM and 7:00 PM** (see §7) |
+| 2 | Ian Bustos Navarrete | Cortes modernos y atención al cliente | ❌ `activo: false` (deactivated; config kept as template) | 1 h (morning) / 1.5 h (afternoon) | 8:30 AM, 9:30 AM, 10:30 AM · 1:00 PM, 2:00 PM, 3:00 PM, 4:30 PM, 5:30 PM, 6:30 PM |
 
 Each barber has an **independent schedule**. Uniqueness is enforced per `(fecha, hora, barbero)`.
+
+**`activo` flag (single-barber mode):** every entry in `frontend/lib/barberos.ts` has `activo: boolean`. `getBarberosActivos()` exports only the active ones and is the **only** list the app uses to list/select barbers (booking wizard, `Equipo.tsx`, and every admin selector: profile filter, schedule blocking, new member, new group, QR Sellos). Inactive barbers keep their full block (horarios, especialidad/bio, iniciales) in the file — it is simply never rendered/selected. When only one barber is active the booking barber step is skipped, the admin profile filter and per-barber breakdowns/badges are hidden, and selectors are preselected — all of this reappears automatically with 2+ active barbers, with no code changes. The backend mirrors this with `BARBEROS_ACTIVOS` (see §12) and rejects non-active barbero values.
+
+#### Adding a new barber (exact steps)
+
+1. **`frontend/lib/barberos.ts` block:** copy an existing barber block (Ian's inactive block is the template), give it a new unique `id`, set `nombre` / `especialidad` / `iniciales` / `horarios`, and `activo: true`. (To reactivate Ian instead of adding someone new: flip his `activo` to `true`.)
+2. **Backend env vars** (Railway → backend service, then redeploy/restart):
+   - `BARBEROS_ACTIVOS="Alonso Lobo,<Nombre Completo Del Nuevo Barbero>"` — comma-separated **full names exactly as in `barberos.ts`**; default (unset) is `"Alonso Lobo"`.
+   - `BARBER_2_ACTIVO=true` — only when (re)activating the **second** account (`ADMIN2_*`, currently Ian's). While `"false"` (default) that login is rejected with 401 even though the account exists (see §12). The new barber's DB `usuarios.barbero` must match the `BARBEROS_ACTIVOS` entry exactly (seeding in `main.py` assigns `"Alonso Lobo"` to admin accounts and `"Ian Bustos Navarrete"` to non-admin ones — no other names are auto-assigned).
+   - If the new barber needs stamp QRs under a short id other than a name token, register its alias in `backend/barberos_activos.py` (`_ALIAS_STAMP_CONOCIDOS`) and `ETIQUETA_CORTA_BARBERO` in `frontend/app/admin/page.tsx`.
+3. **Photo in `/public`:** drop the barber's photo as `frontend/public/<foto>.jpeg` (e.g. Ian's existing `/newbarber.jpeg` and the group photo `/barberos5.jpeg` are kept on disk). If the group photo changes, replace/add the file — never delete the old ones.
+4. **Equipo card:** in `frontend/app/components/sections/Equipo.tsx` add a column (copy Lobo's/Ian's card) wired to the new photo, bio text, name/cargo, "Reservar con …" button and stats, rendered conditionally on that barber being active (existing cards check `getBarberosActivos()` by `id`). To bring Ian back, no card work is needed — his card and the group photo are already in the file behind the `activo` check; flipping step 1 (+ step 2 env vars) makes them render again. No booking/admin code changes are needed: the barber step, profile filter, selectors, L/I badges and per-barber breakdowns all derive from `getBarberosActivos()` / `BARBEROS_ACTIVOS`.
 
 **Duration display quirk (Ian):** `getDuracionServicio()` in `reservar/page.tsx` shows different durations for Ian: Corte de Cabello / Corte y Barba = **60 min**, Marcado y/o Barba = **30 min**, Cejas = **10 min**. Lobo and everyone else see the durations hardcoded in the services list.
 
@@ -202,8 +214,9 @@ Available in booking step 3 ("Adicionales") — defined in `reservar/page.tsx`:
 
 ## 6. Booking Flow (`/reservar`)
 
-### Steps (`pasos = ["Barbero", "Servicio", "Adicionales", "Fecha y Hora", "Confirmar"]`)
-1. **Barbero** — select from `BARBEROS` (default: Alonso Lobo)
+### Steps (`pasos` is built dynamically in `reservar/page.tsx`)
+With 2+ active barbers: `["Barbero", "Servicio", "Adicionales", "Fecha y Hora", "Confirmar"]`. **With exactly one active barber the Barbero step is skipped (4 steps total) and that barber is preselected** — derived from `getBarberosActivos()`, never hardcoded.
+1. **Barbero** — (only with 2+ active) select from `getBarberosActivos()`
 2. **Servicio** — select from hardcoded services list
 3. **Adicionales** — optional: Mascarilla facial / Pigmentación (₡1,000, or ₡750 for club members)
 4. **Fecha y Hora** — calendar + time slot grid (barber-specific slots)
@@ -266,7 +279,7 @@ Plan activation/deactivation and price/service edits are done in **admin → Clu
 `pendiente` (registered, not yet paid) → `activo` (paid/activated) → `vencido` (past `fecha_vencimiento`, computed) or `suspendido` (admin action). Expiry is computed dynamically in `_estado_efectivo()`.
 
 ### Per-barber memberships
-- `ClubMiembro.barbero` and `ClubGrupo.barbero` — `"Alonso Lobo"` or `"Ian Bustos Navarrete"` (validated)
+- `ClubMiembro.barbero` and `ClubGrupo.barbero` — **validated against `BARBEROS_ACTIVOS`** (`backend/barberos_activos.py`, default `"Alonso Lobo"`); a non-active barbero is rejected with 400 on `POST /club/miembros` and `POST /club/grupos` (same check on `POST /reservas/` and `GET /stamps/qr`)
 - Barber accounts (non-admin) can only see/manage **their own** members (`_verificar_barbero_miembro`)
 - Admin (Lobo) sees all, and the admin Club view has a Lobo/Ian filter (profile-aware stats, pagos, grupos)
 - Phone number is globally unique — a client can't hold a membership with both barbers
@@ -328,8 +341,8 @@ Single large client component (~3100 lines). Eight views via tab switcher (`VIST
 1. Login at `/login` → `POST /auth/login` (OAuth2 form: username + password)
 2. JWT stored as `localStorage.admin_token`; `usuario_rol` and `usuario_barbero` stored alongside
 3. On `/admin` load: verifies token via `GET /auth/verificar` → `{ username, rol, barbero }`
-4. **Profile switching (admin only):** Lobo logs in once and switches between "Todos", "Lobo", "Ian" via buttons (`perfil_actual` in localStorage). When a specific profile is selected, the `GET /reservas/?barbero=` query includes it.
-5. Ian's account (`ian`) has no switcher — always sees only his own reservations (`rol: "barber"`).
+4. **Profile switching (admin only, 2+ active barbers):** Lobo logs in once and switches between "Todos" and each active barber via buttons (`perfil_actual` in localStorage), built from `getBarberosActivos()`. When a specific profile is selected, the `GET /reservas/?barbero=` query includes it. **With a single active barber the switcher is hidden** and that barber's panel is shown directly (`perfilActual` preselected to his name; every selector — blocking, new member, new group, QR Sellos — lists only active barbers and hides itself when there is one; L/I member badges and the "Membresías Lobo/Ian" breakdowns in Ingresos are likewise only rendered with 2+ active barbers).
+5. Ian's account (`ian`) has no switcher — always sees only his own reservations (`rol: "barber"`). **While he is inactive his login is rejected** (`BARBER_2_ACTIVO=false`, see §12).
 6. `esCuentaIan()` detects Ian accounts by barbero string or username containing "ian" (or `admin2`) — used to hide the profile switcher and personalize UI.
 7. All authenticated API calls use header: `Authorization: Bearer {token}`
 
@@ -485,7 +498,7 @@ JWT payload includes `sub` (username), `rol`, `barbero`. Expires in **24 hours**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/stamps/qr?barbero=Lobo\|Ian` | No* | Generate single-use stamp QR (JWT, 5 min TTL, qr_url → `/stamp/{token}`) |
+| GET | `/stamps/qr?barbero=Lobo` | No* | Generate single-use stamp QR (JWT, 5 min TTL, qr_url → `/stamp/{token}`). `barbero` must belong to an **active** barber (`BARBEROS_ACTIVOS`, short id or full name) — e.g. `Ian` is rejected with 400 while Ian is inactive |
 | POST | `/stamps/canjear/{token}` | No | Redeem: increments card (unique per `(telefono, barbero)`); 5 cuts = 50%, 10 = free; 12th resets to 1 |
 | GET | `/stamps/card/{telefono}` | No | All stamp cards for a phone (array; 404 if none) |
 
@@ -557,11 +570,13 @@ Scheduler runs every **3 minutes** (`TICK_MINUTES = 3`). Only `estado == "pendie
 | `ADMIN2_USERNAME` | Yes* | — | **Ian** account (second barber) |
 | `ADMIN2_PASSWORD` | Yes | — | Ian password |
 | `ADMIN2_IS_ADMIN` | No | — | `true` → admin; otherwise `rol: "barber"`, barbero name "Ian Bustos Navarrete" |
+| `BARBEROS_ACTIVOS` | No | `"Alonso Lobo"` | Comma-separated **full names** of active barbers (must match `frontend/lib/barberos.ts` `activo: true` entries exactly). Single source of truth in `backend/barberos_activos.py` (`es_barbero_activo` / `es_barbero_stamp_valido`, read on every request). `POST /reservas/`, `POST /club/miembros`, `POST /club/grupos` and `GET /stamps/qr` reject non-active barbero values with 400 |
+| `BARBER_2_ACTIVO` | No | `"false"` | Second-barber (`ADMIN2_*`) login gate. While not `true`/`1`/`yes`/`on`, `POST /auth/login` rejects the `ADMIN2_USERNAME` account (or any account whose `barbero` is "Ian Bustos Navarrete") with **401** — the account/`ADMIN2_*` handling is kept, only login is blocked. Set `true` (together with `activo: true` in `barberos.ts` and adding the name to `BARBEROS_ACTIVOS`) to reactivate |
 | `RESEND_API_KEY` | Prod yes | — | Resend email API key |
 | `FRONTEND_URL` | Prod yes | `http://localhost:3000` | Used in email cancel/confirmation links |
 | `DISABLE_REMINDER_SCHEDULER` | No | — | `true`/`1`/`yes`/`on` disables APScheduler |
 
-\* Seeding accounts: on startup `seed_usuarios()` reads up to two accounts from `ADMIN_*` / `ADMIN2_*` (no defaults; if missing, no account is created and a warning is logged). `is_admin=true` → `rol: "admin"` + barbero `"Alonso Lobo"`; otherwise `rol: "barber"` + barbero `"Ian Bustos Navarrete"`.
+\* Seeding accounts: on startup `seed_usuarios()` reads up to two accounts from `ADMIN_*` / `ADMIN2_*` (no defaults; if missing, no account is created and a warning is logged). `is_admin=true` → `rol: "admin"` + barbero `"Alonso Lobo"`; otherwise `rol: "barber"` + barbero `"Ian Bustos Navarrete"`. Seeding is **not** gated by `BARBER_2_ACTIVO` — an existing second-barber account stays in the DB (photo/config included) and is only blocked at login time while inactive, so reactivating is purely: `activo: true` in `barberos.ts` + `BARBEROS_ACTIVOS` + `BARBER_2_ACTIVO=true`.
 
 > **Important:** `BARBER_1_*` / `BARBER_2_*` env vars mentioned in older docs are **no longer used** — replaced by `ADMIN_*` / `ADMIN2_*`.
 
@@ -665,7 +680,7 @@ No frontend tests.
 3. ~~`PATCH /reservas/{id}` and `DELETE /reservas/{id}` have no auth~~ — **resolved:** both now require Bearer (`get_usuario_actual`)
 4. ~~Confirmation email barber name hardcoded~~ — resolved: dynamic `barbero` param
 5. **`enviar_notificacion_admin` never called** on new bookings
-6. **Services & barbers are frontend-only** — changing prices/names requires code edits; member-exclusive slots are duplicated in `reservar/page.tsx` (`HORARIOS_MIEMBRO`), `admin/page.tsx` (`HORARIOS_MIEMBRO_LOBO`) and `backend/routers/reservas.py` (`HORARIOS_EXCLUSIVOS_MIEMBRO`) — keep in sync
+6. **Services are frontend-only; barbers are split frontend/backend** — changing prices requires code edits. Active barbers must be kept in sync in **both** places: `activo: true` in `frontend/lib/barberos.ts` **and** the `BARBEROS_ACTIVOS` env var (backend, `backend/barberos_activos.py`); `BARBER_2_ACTIVO` additionally gates the second account's login. Member-exclusive slots are duplicated in `reservar/page.tsx` (`HORARIOS_MIEMBRO`), `admin/page.tsx` (`HORARIOS_MIEMBRO_LOBO`) and `backend/routers/reservas.py` (`HORARIOS_EXCLUSIVOS_MIEMBRO`) — keep in sync
 7. **`/admin/reservas` is an empty stub** — all admin functionality lives in `/admin/page.tsx`
 8. **`app/page.tsx` metadata export** appears after default export (likely broken/unused)
 9. **`layout.tsx` is `"use client"`** — cannot export static metadata
@@ -682,7 +697,7 @@ No frontend tests.
 
 | Task | File(s) to edit |
 |---|---|
-| Add/change barber or time slots | `frontend/lib/barberos.ts` |
+| Add/change barber or time slots | `frontend/lib/barberos.ts` (`activo` flag) **+** `BARBEROS_ACTIVOS` / `BARBER_2_ACTIVO` env vars in `backend/barberos_activos.py` — full steps in §5 "Adding a new barber" |
 | Add/change member-exclusive slots | `frontend/app/reservar/page.tsx` (`HORARIOS_MIEMBRO`), `frontend/app/admin/page.tsx` (`HORARIOS_MIEMBRO_LOBO`), `backend/routers/reservas.py` (`HORARIOS_EXCLUSIVOS_MIEMBRO`) — all three |
 | Add/change services/prices/adicionales | `frontend/app/reservar/page.tsx`, `frontend/app/components/sections/Servicios.tsx` |
 | Club plans seed data | `backend/main.py` (`seed_club_planes`) |

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { getBarberosActivos } from "../../../lib/barberos";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -98,10 +99,18 @@ export default function Equipo() {
     }
   };
 
+  // Solo barberos activos (lib/barberos.ts). Las tarjetas/fotos de barberos
+  // inactivos se conservan en el archivo pero no se renderizan.
+  const barberosActivos = getBarberosActivos();
+  const loboActivo = barberosActivos.some((b) => b.id === 1);
+  const ianActivo = barberosActivos.some((b) => b.id === 2);
+  const hayVariosBarberos = barberosActivos.length >= 2;
+
   return (
     <section ref={sectionRef} id="equipo" className="bg-dark section-padding">
       <div className="max-w-7xl mx-auto">
 
+        {loboActivo && ianActivo && (
         <div className="mb-12">
           <div className="relative w-full aspect-[3/4] rounded-2xl overflow-hidden border border-gold">
             <Image
@@ -115,11 +124,13 @@ export default function Equipo() {
             El equipo de Visionary Studio
           </p>
         </div>
+        )}
 
-        {/* Barbers row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-start mb-12">
+        {/* Barbers row — centrado cuando hay un solo barbero activo */}
+        <div className={`grid grid-cols-1 gap-12 items-start mb-12 ${hayVariosBarberos ? "md:grid-cols-2" : "md:grid-cols-1 max-w-md mx-auto w-full"}`}>
 
           {/* Columna Barbero — Lobo */}
+          {loboActivo && (
           <div>
             <p className="text-gold text-xs tracking-[4px] uppercase mb-4">
               {isVisible && "El Maestro"}
@@ -168,8 +179,10 @@ export default function Equipo() {
               </div>
             </div>
           </div>
+          )}
 
-          {/* Columna Barbero — Ian */}
+          {/* Columna Barbero — Ian (solo si está activo; tarjeta/foto conservadas) */}
+          {ianActivo && (
           <div>
             <p className="text-gold text-xs tracking-[4px] uppercase mb-4">
               {isVisible && "Nueva Generación"}
@@ -216,6 +229,7 @@ export default function Equipo() {
               </div>
             </div>
           </div>
+          )}
 
         </div>
 

@@ -6,7 +6,7 @@ import Calendar from "react-calendar";
 
 import Navbar from "../components/layout/Navbar";
 import Footer from "../components/layout/Footer";
-import { BARBEROS, getBarbero, getHorariosBarbero } from "../../lib/barberos";
+import { getBarbero, getBarberosActivos, getHorariosBarbero } from "../../lib/barberos";
 
 const servicios = [
   { id: 1, nombre: "Corte de Cabello", precio: "₡4,000", duracion: "30 min" },
@@ -18,7 +18,17 @@ const servicios = [
 const adicionalesDisponibles = ["Mascarilla facial", "Pigmentación"];
 const HORARIOS_MIEMBRO = ["2:30 PM", "7:00 PM"];
 
-const pasos = ["Barbero", "Servicio", "Adicionales", "Fecha y Hora", "Confirmar"];
+const barberosActivos = getBarberosActivos();
+// Con un solo barbero activo se omite el paso de selección (queda preseleccionado).
+// Con 2+ activos el paso "Barbero" reaparece automáticamente.
+const esUnicoBarbero = barberosActivos.length === 1;
+const pasos = esUnicoBarbero
+  ? ["Servicio", "Adicionales", "Fecha y Hora", "Confirmar"]
+  : ["Barbero", "Servicio", "Adicionales", "Fecha y Hora", "Confirmar"];
+const pasoServicio = esUnicoBarbero ? 0 : 1;
+const pasoAdicionales = esUnicoBarbero ? 1 : 2;
+const pasoFecha = esUnicoBarbero ? 2 : 3;
+const ultimoPaso = pasos.length - 1;
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 function startOfDay(date: Date) {
@@ -46,7 +56,7 @@ function getDuracionServicio(nombreBarbero: string | undefined, servicio: { id: 
 
 export default function Reservar() {
   const [paso, setPaso] = useState(0);
-  const [barberoSeleccionado, setBarberoSeleccionado] = useState<number | null>(1);
+  const [barberoSeleccionado, setBarberoSeleccionado] = useState<number | null>(() => barberosActivos[0]?.id ?? null);
   const [servicioSeleccionado, setServicioSeleccionado] = useState<number | null>(null);
   const [fechaSeleccionada, setFechaSeleccionada] = useState<Date | null>(null);
   const [horarioSeleccionado, setHorarioSeleccionado] = useState<string | null>(null);
@@ -173,10 +183,10 @@ setStoredValue("cliente_email", email);
         const error = await response.json();
         if (error.detail === "Este horario es exclusivo para miembros activos de Visionary Club") {
           alert("Este horario es exclusivo para miembros activos de Visionary Club.");
-          setPaso(3);
+          setPaso(pasoFecha);
         } else if (error.detail === "Ya existe una reserva para esa fecha y hora") {
           alert("Ese horario ya está ocupado. Por favor selecciona otro.");
-          setPaso(3);
+          setPaso(pasoFecha);
         } else {
           alert("Error al crear la reserva, intenta de nuevo");
         }
@@ -259,12 +269,12 @@ setStoredValue("cliente_email", email);
 
               
 
-              {/* Paso 1 - Barbero */}
-              {paso === 0 && (
+              {/* Paso Barbero — solo con 2+ barberos activos */}
+              {!esUnicoBarbero && paso === 0 && (
                 <div>
                   <h2 className="text-white font-bold text-xl mb-6">Elige tu barbero</h2>
                   <div className="flex flex-col gap-4">
-                    {BARBEROS.map((b) => (
+                    {barberosActivos.map((b) => (
                       <button
                         key={b.id}
                         onClick={() => {
@@ -286,8 +296,8 @@ setStoredValue("cliente_email", email);
                 </div>
               )}
 
-              {/* Paso 2 - Servicio */}
-              {paso === 1 && (
+              {/* Paso Servicio */}
+              {paso === pasoServicio && (
                 <div>
                   <h2 className="text-white font-bold text-xl mb-6">Elige un servicio</h2>
                   <div className="flex flex-col gap-4">
@@ -304,8 +314,8 @@ setStoredValue("cliente_email", email);
                 </div>
               )}
 
-              {/* Paso 3 - Adicionales */}
-              {paso === 2 && (
+              {/* Paso Adicionales */}
+              {paso === pasoAdicionales && (
                 <div>
                   <h2 className="text-white font-bold text-xl mb-2">Adicionales</h2>
                   <p className="text-gray-500 text-sm mb-6">
@@ -334,8 +344,8 @@ setStoredValue("cliente_email", email);
                 </div>
               )}
 
-             {/* Paso 4 - Fecha y hora */}
-             {paso === 3 && (
+             {/* Paso Fecha y hora */}
+             {paso === pasoFecha && (
                 <div>
                   <h2 className="text-white font-bold text-xl mb-6">Elige fecha y hora</h2>
                   <div className="mb-6">
@@ -387,8 +397,8 @@ setStoredValue("cliente_email", email);
                 </div>
               )}
 
-              {/* Paso 5 - Confirmar */}
-              {paso === 4 && (
+              {/* Paso Confirmar */}
+              {paso === ultimoPaso && (
                 <div>
                   <h2 className="text-white font-bold text-xl mb-6">Tus datos</h2>
                   <div className="flex flex-col gap-4">
@@ -415,11 +425,11 @@ setStoredValue("cliente_email", email);
                     Atrás
                   </button>
                 )}
-                {paso < 4 ? (
+                {paso < ultimoPaso ? (
                   <button onClick={() => {
-                    if (paso === 1 && !servicioSeleccionado) { alert("Por favor selecciona un servicio"); return; }
-                    if (paso === 3 && !fechaSeleccionada) { alert("Por favor selecciona una fecha"); return; }
-                    if (paso === 3 && !horarioSeleccionado) { alert("Por favor selecciona un horario"); return; }
+                    if (paso === pasoServicio && !servicioSeleccionado) { alert("Por favor selecciona un servicio"); return; }
+                    if (paso === pasoFecha && !fechaSeleccionada) { alert("Por favor selecciona una fecha"); return; }
+                    if (paso === pasoFecha && !horarioSeleccionado) { alert("Por favor selecciona un horario"); return; }
                     setPaso(paso + 1);
                   }} className="btn-gold text-xs uppercase tracking-widest px-6 py-3 ml-auto">
                     Continuar

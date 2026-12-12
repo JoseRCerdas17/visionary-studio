@@ -10,6 +10,7 @@ from database.connection import get_db
 from models.reserva import Reserva
 from models.club import ClubConsumo, ClubMiembro, ClubPlan, ClubServicioExtra
 from pydantic import BaseModel
+from barberos_activos import es_barbero_activo
 from routers.auth import get_admin_actual, get_usuario_actual, TokenData
 
 DIAS_RETENCION_CANCELADAS = 7
@@ -143,6 +144,9 @@ def _detectar_miembro_club(telefono: str, barbero: str, servicio: str, db: Sessi
 
 @router.post("/", response_model=ReservaResponse)
 def crear_reserva(reserva: ReservaCreate, db: Session = Depends(get_db)):
+    if not es_barbero_activo(reserva.barbero):
+        raise HTTPException(status_code=400, detail="Barbero inválido")
+
     reserva_existente = db.query(Reserva).filter(
         Reserva.fecha == reserva.fecha,
         Reserva.hora == reserva.hora,

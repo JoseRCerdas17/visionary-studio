@@ -1,6 +1,9 @@
+import os
+
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from auth.security import verificar_password, crear_token, verificar_token, hashear_password
+from barberos_activos import es_barber_2_activo
 from pydantic import BaseModel
 from database.connection import SessionLocal
 from models.usuario import Usuario
@@ -33,6 +36,16 @@ def login(form_data: OAuth2PasswordRequestForm = Depends()):
     try:
         usuario = db.query(Usuario).filter(Usuario.username == form_data.username).first()
         if not usuario:
+            raise HTTPException(status_code=401, detail="Credenciales incorrectas")
+        # Segundo barbero (cuenta ADMIN2_*): mientras BARBER_2_ACTIVO="false"
+        # (default) su login se rechaza aunque la cuenta exista. No se elimina
+        # la cuenta ni el manejo ADMIN2_*; reactivar = BARBER_2_ACTIVO=true.
+        admin2_username = os.getenv("ADMIN2_USERNAME", "").strip()
+        es_cuenta_admin2 = (
+            bool(admin2_username and form_data.username.strip() == admin2_username)
+            or usuario.barbero == "Ian Bustos Navarrete"
+        )
+        if es_cuenta_admin2 and not es_barber_2_activo():
             raise HTTPException(status_code=401, detail="Credenciales incorrectas")
         if not verificar_password(form_data.password, usuario.password_hash):
             raise HTTPException(status_code=401, detail="Credenciales incorrectas")
