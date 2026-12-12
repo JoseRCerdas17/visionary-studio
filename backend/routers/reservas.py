@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from emails import enviar_confirmacion_cliente
+from emails import enviar_confirmacion_cliente, enviar_confirmacion_cancelacion_cliente
 from sqlalchemy.orm import Session
 from database.connection import get_db
 from models.reserva import Reserva
@@ -49,6 +49,8 @@ class ReservaResponse(BaseModel):
     adicionales_precio: int | None = None
     es_miembro_club: bool = False
     cancelada_en: datetime | None = None
+    cancel_token: str | None = None
+    cancelada_por: str | None = None
 
     class Config:
         from_attributes = True
@@ -184,6 +186,7 @@ def crear_reserva(reserva: ReservaCreate, db: Session = Depends(get_db)):
     adicionales = datos.pop("adicionales", None) or []
     datos["adicionales"] = json.dumps(adicionales) if adicionales else None
     datos["es_miembro_club"] = es_miembro_club
+    datos["cancel_token"] = Reserva.generar_cancel_token()
     nueva_reserva = Reserva(**datos)
     db.add(nueva_reserva)
     db.commit()
@@ -198,6 +201,7 @@ def crear_reserva(reserva: ReservaCreate, db: Session = Depends(get_db)):
             hora=reserva.hora,
             barbero=reserva.barbero,
             reserva_id=nueva_reserva.id,
+            cancel_token=nueva_reserva.cancel_token,
             adicionales=adicionales,
             adicionales_precio=reserva.adicionales_precio or 0,
         )
@@ -299,16 +303,72 @@ def obtener_reserva(reserva_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
     return reserva
 
+# Legacy endpoint - keep for backward compatibility but make it READ-ONLY
 @router.get("/cancelar/{reserva_id}")
-def cancelar_por_link(reserva_id: int, db: Session = Depends(get_db)):
+def cancelar_por_link_legacy(reserva_id: int, db: Session = Depends(get_db)):
+    """Legacy endpoint - read only, returns reservation info. Does NOT cancel."""
     reserva = db.query(Reserva).filter(Reserva.id == reserva_id).first()
     if not reserva:
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    return {
+        "id": reserva.id,
+        "nombre": reserva.nombre,
+        "servicio": reserva.servicio,
+        "fecha": reserva.fecha,
+        "hora": reserva.hora,
+        "barbero": reserva.barbero,
+        "estado": reserva.estado,
+        "cancel_token": reserva.cancel_token,  # Include token so frontend can use secure POST
+    }
+
+# New secure cancellation endpoints using unguessable token
+@router.get("/cancelar/token/{token}")
+def obtener_reserva_para_cancelar(token: str, db: Session = Depends(get_db)):
+    """Obtiene los detalles de la reserva para mostrar en la página de confirmación. NO cancela."""
+    reserva = db.query(Reserva).filter(Reserva.cancel_token == token).first()
+    if not reserva:
+        raise HTTPException(status_code=404, detail="Enlace de cancelación inválido")
     if reserva.estado == "cancelada":
-        return {"message": "La reserva ya fue cancelada"}
+        raise HTTPException(status_code=400, detail="Esta reserva ya fue cancelada")
+    return {
+        "id": reserva.id,
+        "nombre": reserva.nombre,
+        "servicio": reserva.servicio,
+        "fecha": reserva.fecha,
+        "hora": reserva.hora,
+        "barbero": reserva.barbero,
+        "estado": reserva.estado,
+    }
+
+
+@router.post("/cancelar/{token}")
+@router.post("/cancelar/token/{token}")
+def cancelar_por_token(token: str, db: Session = Depends(get_db)):
+    """Cancela la reserva usando el token seguro. Solo POST."""
+    reserva = db.query(Reserva).filter(Reserva.cancel_token == token).first()
+    if not reserva:
+        raise HTTPException(status_code=404, detail="Enlace de cancelación inválido")
+    if reserva.estado == "cancelada":
+        raise HTTPException(status_code=400, detail="Esta reserva ya fue cancelada")
+    
     reserva.estado = "cancelada"
     reserva.cancelada_en = datetime.utcnow()
+    reserva.cancelada_por = "cliente"
     db.commit()
+    
+    # Enviar email de confirmación al cliente
+    try:
+        enviar_confirmacion_cancelacion_cliente(
+            nombre=reserva.nombre,
+            email=reserva.email,
+            servicio=reserva.servicio,
+            fecha=reserva.fecha,
+            hora=reserva.hora,
+            barbero=reserva.barbero,
+        )
+    except Exception:
+        logger.exception("Error enviando email de cancelación al cliente id=%s", reserva.id)
+
     return {"message": "Reserva cancelada exitosamente"}
 
 
@@ -326,6 +386,12 @@ def actualizar_estado(reserva_id: int, body: EstadoUpdate, _: TokenData = Depend
     if not reserva:
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
     reserva.estado = body.estado
+    if body.estado == "cancelada":
+        reserva.cancelada_en = datetime.utcnow()
+        reserva.cancelada_por = "admin"
+    elif reserva.cancelada_en is not None and body.estado != "cancelada":
+        reserva.cancelada_en = None
+        reserva.cancelada_por = None
     if body.metodo_pago:
         reserva.metodo_pago = body.metodo_pago
     db.commit()
@@ -339,6 +405,7 @@ def cancelar_reserva(reserva_id: int, _: TokenData = Depends(get_usuario_actual)
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
     reserva.estado = "cancelada"
     reserva.cancelada_en = datetime.utcnow()
+    reserva.cancelada_por = "admin"
     db.commit()
     return {"message": "Reserva cancelada"}
 
@@ -351,6 +418,7 @@ def restaurar_reserva(reserva_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Solo se pueden restaurar reservas canceladas")
     reserva.estado = "pendiente"
     reserva.cancelada_en = None
+    reserva.cancelada_por = None
     db.commit()
     return {"message": "Reserva restaurada"}
 

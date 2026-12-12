@@ -219,6 +219,53 @@ def ensure_stamp_card_barbero_column():
             )
 
 
+def ensure_reserva_cancel_token_column():
+    """Añade columna cancel_token en reservas y backfill para filas existentes."""
+    with engine.begin() as conn:
+        if _is_sqlite_url(DATABASE_URL):
+            rows = conn.execute(text("PRAGMA table_info(reservas)")).fetchall()
+            existing = {row[1] for row in rows}
+            if "cancel_token" not in existing:
+                conn.execute(
+                    text("ALTER TABLE reservas ADD COLUMN cancel_token VARCHAR")
+                )
+            # Backfill: generar token para filas existentes sin token
+            conn.execute(text("""
+                UPDATE reservas 
+                SET cancel_token = 'token_' || id || '_' || hex(randomblob(16))
+                WHERE cancel_token IS NULL
+            """))
+            # Add unique index after backfill
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_reservas_cancel_token ON reservas(cancel_token)"))
+        else:
+            conn.execute(
+                text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cancel_token VARCHAR")
+            )
+            # Backfill for Postgres
+            conn.execute(text("""
+                UPDATE reservas 
+                SET cancel_token = 'token_' || id || '_' || encode(gen_random_bytes(16), 'hex')
+                WHERE cancel_token IS NULL
+            """))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_reservas_cancel_token ON reservas(cancel_token)"))
+
+
+def ensure_reserva_cancelada_por_column():
+    """Añade columna cancelada_por en reservas (cliente/admin)."""
+    with engine.begin() as conn:
+        if _is_sqlite_url(DATABASE_URL):
+            rows = conn.execute(text("PRAGMA table_info(reservas)")).fetchall()
+            existing = {row[1] for row in rows}
+            if "cancelada_por" not in existing:
+                conn.execute(
+                    text("ALTER TABLE reservas ADD COLUMN cancelada_por VARCHAR")
+                )
+        else:
+            conn.execute(
+                text("ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cancelada_por VARCHAR")
+            )
+
+
 def ensure_resenas_table():
     """Crea la tabla resenas si no existe (SQLite / Postgres)."""
     with engine.begin() as conn:

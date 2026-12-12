@@ -39,6 +39,7 @@ def enviar_recordatorio(
     barbero: str,
     tipo: str,
     reserva_id: int,
+    cancel_token: str = None,
 ) -> bool:
     if not os.getenv("RESEND_API_KEY"):
         _logger.error(
@@ -50,7 +51,11 @@ def enviar_recordatorio(
         maps_url = "https://maps.app.goo.gl/zcfrCQAJDv4KLDfb9"
         whatsapp_url = "https://wa.me/50662009558"
         frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000")
-        cancelar_url = f"{frontend_url}/cancelar?id={reserva_id}"
+        # Usar token si está disponible (nuevo), sino fallback a ID (legacy)
+        if cancel_token:
+            cancelar_url = f"{frontend_url}/cancelar?token={cancel_token}"
+        else:
+            cancelar_url = f"{frontend_url}/cancelar?id={reserva_id}"
         if tipo == "dia_previo":
             asunto = "Recordatorio: Tu cita es mañana"
             mensaje_tiempo = "mañana"
@@ -185,6 +190,7 @@ def _payload_reserva(r: Reserva):
         "hora": r.hora,
         "barbero": r.barbero,
         "reserva_id": r.id,
+        "cancel_token": r.cancel_token,
     }
 
 
